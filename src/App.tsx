@@ -8,6 +8,7 @@ import Checkout from './pages/Checkout'
 import OrderStatus from './pages/OrderStatus'
 import ServiceRequestPage from './pages/ServiceRequest'
 import InvalidTable from './pages/InvalidTable'
+import QRCodes from './pages/QRCodes'
 import AdminLogin from './pages/admin/Login'
 import AdminDashboard from './pages/admin/Dashboard'
 
@@ -24,6 +25,7 @@ export default function App() {
         <Route path="/order/:orderId" element={<OrderStatus />} />
         <Route path="/service" element={<ServiceRequestPage />} />
         <Route path="/invalid-table" element={<InvalidTable />} />
+        <Route path="/qr" element={<QRCodes />} />
         <Route path="/admin/login" element={<AdminLogin />} />
         <Route path="/admin" element={<AdminDashboard />} />
       </Routes>

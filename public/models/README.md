@@ -1,15 +1,12 @@
-# 3D models (GLB)
+# 3D models for DineAR Bistro
 
-Place GLB/GLTF files here with these names (mapped in `src/data/menu.ts`):
+GLB files are **downloaded automatically** at `npm install` / `npm run dev` / `npm run build` by `scripts/fetch-models.mjs`.
 
-- burger.glb
-- pizza.glb
-- fries.glb
-- curry.glb
-- rice.glb
-- cake.glb
-- donut.glb
+| File | Source | Licence |
+|------|--------|---------|
+| burger.glb, pizza.glb, fries.glb, donut.glb, cake.glb | [vinish.dev food](https://vinish.dev/free-3d-models/food) | CC BY 4.0 |
+| curry.glb (bowl broth), rice.glb (rice ball) | Kenney Food Kit via models.codelove.in | CC0 1.0 |
 
-Until files exist, the ModelViewer component shows a clear **placeholder** and does not claim that AR is working.
+Credit **vinish.dev** for the CC BY models in project documentation.
 
-Free sample models can be obtained from sources such as Google’s model-viewer demos or Khronos sample assets (check their licences before shipping).
+See `ATTRIBUTION.md` generated next to the downloaded files.
