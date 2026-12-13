@@ -3,91 +3,83 @@
 **QR-Based Augmented Reality Restaurant Ordering and Service Management System**  
 B.Tech CSE Core IDEALAB project.
 
-Customers scan a table QR code (`/?table=T01`), browse a digital menu, view dishes in interactive 3D (Google model-viewer) and AR where supported, place orders, and request waiter/amenities. Staff manage orders and service requests from an admin dashboard backed by Firebase Firestore.
+Customers scan a table QR (`/?table=T01`), see a welcome screen, browse the menu, preview dishes in 3D/AR, place orders, and request assistance — **no app install, no customer registration**. Staff manage orders and requests from a secured admin dashboard.
 
-## Features
+## Security model (important)
 
-### Customer
-- Table identification via URL query: `/?table=T01` … `T05`
-- Categories, search, item details with images and prices
-- Interactive 3D viewer (model-viewer) + AR button on compatible devices
-- Clear placeholder when GLB assets are missing (does not fake AR)
-- Cart, quantity controls, checkout
-- Order confirmation and live status tracking
-- Service requests: Call Waiter, Water, Tissues, Napkins, Cutlery, General Assistance
+| Actor | Identity | Permissions |
+|-------|----------|-------------|
+| Customer | Firebase **Anonymous Auth** (automatic) | Create own orders/requests; read **only** own orders/requests |
+| Staff | Email/password user **and** document in `staff_users/{uid}` | Read all orders/requests; update status fields only |
+| Public | — | Read `menu_items`, `restaurant_tables` only |
 
-### Staff (Admin)
-- Secure login (Firebase Auth) or demo mode
-- Live orders list with status updates (Pending → Accepted → Preparing → Ready → Served / Cancelled)
-- Service request management (Pending → Acknowledged → Completed)
-- Overview stats
+- Table IDs validated: only `T01`–`T05`. Invalid → dedicated error screen (no silent default).
+- Order totals: prices taken from trusted menu data (`clientTotal` stored for display). **Production must recompute totals with a Cloud Function** — do not trust the browser as authoritative.
+- `staff_users` documents must be created via Firebase Console or Admin SDK — **never** from the client.
+- Demo mode (no Firebase env): in-memory data for the current browser session only; clearly labelled; not presented as live Firebase.
 
-## Tech stack
+See `firestore.rules` for the full policy.
 
-- React 18 + TypeScript + Vite
-- Tailwind CSS
-- Firebase Authentication + Cloud Firestore
-- Google `<model-viewer>` for 3D / WebAR
-- React Router
+## Customer journey
 
-## Quick start
+1. Scan QR → `https://<host>/?table=T01`
+2. Welcome screen (restaurant name + table) → **Explore Menu**
+3. Categories / search / food cards
+4. Item detail → 3D viewer + AR when GLB present
+5. Cart → checkout → unique order ID + status tracking
+6. Assistance: waiter, water, tissues, napkins, cutlery, general
+
+## Quick start (demo)
 
 ```bash
 git clone https://github.com/affanahmed2302-cmyk/DineAR.git
 cd DineAR
 npm install
-cp .env.example .env
-# Edit .env with your Firebase web config (or leave empty for demo mode)
 npm run dev
 ```
 
-Open http://localhost:5173/?table=T01
+- Customer: http://localhost:5173/?table=T01  
+- Invalid table: http://localhost:5173/  (no query) or `?table=XX`  
+- Admin: http://localhost:5173/admin/login  (any credentials in demo mode)
 
-Admin: http://localhost:5173/admin/login
+## Firebase setup (production)
 
-### Demo mode
-If Firebase env vars are missing, the app runs in **demo mode**: orders and service requests are kept in memory and visible on the admin dashboard for the current browser session. No credentials are required.
-
-### Production Firebase setup
 1. Create a Firebase project.
-2. Enable **Authentication** (Email/Password) and create a staff user.
-3. Create a **Firestore** database.
-4. Deploy rules from `firestore.rules`.
-5. Copy web app config into `.env`.
-6. Optionally seed menu from the admin UI (future) or keep the built-in seed in `src/data/menu.ts`.
+2. Enable **Authentication** → Anonymous + Email/Password.
+3. Create Firestore database.
+4. Deploy rules: copy `firestore.rules` into Firebase Console → Rules, or use Firebase CLI.
+5. Create a staff user in Authentication, then add a document:
+   - Collection: `staff_users`
+   - Document ID: **the user’s UID**
+   - Fields: `{ "role": "admin", "email": "..." }`
+6. Copy web config into `.env` (see `.env.example`).
+7. (Recommended) Cloud Function to recompute order totals from a server-side menu catalogue.
 
-## 3D / AR models
+## Required GLB assets
 
-Expected files under `public/models/`:
+Place under `public/models/`:
 
-- `burger.glb`, `pizza.glb`, `fries.glb`, `curry.glb`, `rice.glb`, `cake.glb`, `donut.glb`
+| File | Menu item |
+|------|-----------|
+| `burger.glb` | Classic Beef Burger |
+| `pizza.glb` | Margherita Pizza |
+| `fries.glb` | Crispy Fries |
+| `curry.glb` | Butter Chicken Curry |
+| `rice.glb` | Steamed Basmati Rice |
+| `cake.glb` | Chocolate Lava Cake |
+| `donut.glb` | Glazed Donut |
 
-If a file is absent, the UI shows an explicit “3D model not available” placeholder. AR is only offered by model-viewer when a real GLB loads and the device supports Scene Viewer / Quick Look / WebXR.
+Until files exist, the UI shows an explicit **placeholder** and does not claim AR works.
 
-## Project structure
+## Scripts
 
+```bash
+npm run dev      # local development
+npm run build    # production build
+npm run preview  # preview build
+npm run lint     # eslint
 ```
-src/
-  components/     Header, ModelViewer
-  context/        Cart, Auth
-  data/           Seed menu
-  hooks/          useTableId
-  pages/          Customer + admin routes
-  services/       Firestore orders & requests
-  types/
-  firebase.ts
-  App.tsx
-```
-
-## Security notes
-
-- Never put Firebase Admin SDK keys in the frontend.
-- Customers write only to `orders` and `service_requests` (create).
-- Staff (authenticated) can update status fields.
-- Totals are recalculated server-side in a future Cloud Function; client total is for display only.
 
 ## Licence
 
 MIT — original DineAR implementation for academic use.
-
-Attribution: patterns inspired by public QR-ordering and model-viewer documentation; no full third-party repository was copied.
