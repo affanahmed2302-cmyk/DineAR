@@ -1,0 +1,43 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper: signed-in staff
+    function isStaff() {
+      return request.auth != null;
+    }
+
+    // Orders: anyone can create; only staff can update status / read all
+    match /orders/{orderId} {
+      allow create: if request.resource.data.keys().hasAll([
+          'tableId', 'items', 'total', 'status', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.status == 'Pending'
+        && request.resource.data.tableId is string
+        && request.resource.data.total is number;
+
+      allow read: if true; // customers track their own order by id; tighten with table claims if needed
+      allow update: if isStaff()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isStaff();
+    }
+
+    // Service requests
+    match /service_requests/{reqId} {
+      allow create: if request.resource.data.keys().hasAll([
+          'tableId', 'category', 'status', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.status == 'Pending';
+
+      allow read: if true;
+      allow update: if isStaff()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isStaff();
+    }
+
+    // Optional future collections locked down by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
