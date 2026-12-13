@@ -1,20 +1,21 @@
 import { Link, useLocation } from 'react-router-dom'
 import { ShoppingCart, UtensilsCrossed, HandHelping } from 'lucide-react'
 import { useCart } from '../context/CartContext'
-import { useTableId } from '../hooks/useTableId'
+import { useTableId, tableQuery } from '../hooks/useTableId'
 
 export default function Header() {
   const { itemCount } = useCart()
   const tableId = useTableId()
   const location = useLocation()
   const isAdmin = location.pathname.startsWith('/admin')
+  const isInvalid = location.pathname === '/invalid-table'
 
-  if (isAdmin) return null
+  if (isAdmin || isInvalid || !tableId) return null
 
   return (
     <header className="sticky top-0 z-40 border-b border-slate-100 bg-white/90 backdrop-blur-md">
       <div className="mx-auto flex max-w-lg items-center justify-between px-4 py-3">
-        <Link to={`/?table=${tableId}`} className="flex items-center gap-2">
+        <Link to={`/${tableQuery(tableId)}`} className="flex items-center gap-2">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-500 text-white">
             <UtensilsCrossed className="h-5 w-5" />
           </div>
@@ -26,14 +27,14 @@ export default function Header() {
 
         <div className="flex items-center gap-2">
           <Link
-            to={`/service?table=${tableId}`}
+            to={`/service${tableQuery(tableId)}`}
             className="rounded-xl p-2 text-slate-600 hover:bg-slate-100"
             title="Request assistance"
           >
             <HandHelping className="h-5 w-5" />
           </Link>
           <Link
-            to={`/cart?table=${tableId}`}
+            to={`/cart${tableQuery(tableId)}`}
             className="relative rounded-xl p-2 text-slate-600 hover:bg-slate-100"
           >
             <ShoppingCart className="h-5 w-5" />

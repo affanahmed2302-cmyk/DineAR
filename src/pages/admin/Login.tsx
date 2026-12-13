@@ -4,14 +4,14 @@ import { useAuth } from '../../context/AuthContext'
 import { isDemoMode, isFirebaseConfigured } from '../../firebase'
 
 export default function AdminLogin() {
-  const { login, user, loading } = useAuth()
+  const { loginStaff, user, isStaff, loading, staffChecked } = useAuth()
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
-  if (!loading && user) {
+  if (!loading && staffChecked && isStaff && user) {
     return <Navigate to="/admin" replace />
   }
 
@@ -21,12 +21,11 @@ export default function AdminLogin() {
     setError('')
     try {
       if (isDemoMode || !isFirebaseConfigured) {
-        // Demo: accept any credentials and show dashboard with in-memory data
-        // Real staff login requires Firebase Auth users created in console.
+        // Demo only — labelled; no real staff privilege
         navigate('/admin')
         return
       }
-      await login(email, password)
+      await loginStaff(email, password)
       navigate('/admin')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed')
@@ -37,17 +36,15 @@ export default function AdminLogin() {
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-surface-900 px-4">
-      <form
-        onSubmit={handleSubmit}
-        className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl"
-      >
+      <form onSubmit={handleSubmit} className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
         <h1 className="text-xl font-bold text-slate-900">Staff login</h1>
         <p className="mt-1 text-sm text-slate-500">DineAR admin dashboard</p>
 
         {(isDemoMode || !isFirebaseConfigured) && (
           <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
-            Demo mode: enter any email/password to open the dashboard. Configure
-            Firebase Auth for real staff accounts.
+            <strong>Demo mode:</strong> enter any email/password to open the dashboard with
+            in-memory data. Real staff access requires a Firebase user listed in{' '}
+            <code>staff_users</code>.
           </p>
         )}
 
@@ -69,9 +66,7 @@ export default function AdminLogin() {
           className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-brand-400"
         />
 
-        {error && (
-          <p className="mt-3 text-sm text-red-600">{error}</p>
-        )}
+        {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
 
         <button type="submit" disabled={busy} className="btn-primary mt-5 w-full">
           {busy ? 'Signing in…' : 'Sign in'}
