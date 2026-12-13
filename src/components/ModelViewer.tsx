@@ -12,6 +12,7 @@ interface Props {
  * Interactive 3D viewer using Google model-viewer.
  * Distinguishes ordinary 3D viewing from AR placement.
  * Shows a clear labelled placeholder when the GLB is missing or fails to load.
+ * AR is not claimed to work without a real GLB on a compatible device.
  */
 export default function ModelViewer({ src, alt, poster, className = '' }: Props) {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error' | 'missing'>(
@@ -24,7 +25,6 @@ export default function ModelViewer({ src, alt, poster, className = '' }: Props)
       return
     }
     setStatus('loading')
-    // Probe whether the model file exists (HEAD request)
     fetch(src, { method: 'HEAD' })
       .then((res) => {
         if (res.ok) setStatus('ready')
@@ -69,7 +69,6 @@ export default function ModelViewer({ src, alt, poster, className = '' }: Props)
 
   return (
     <div className={`relative overflow-hidden rounded-2xl bg-slate-100 ${className}`}>
-      {/* @ts-expect-error model-viewer is a custom element */}
       <model-viewer
         src={src}
         alt={alt}
@@ -81,7 +80,6 @@ export default function ModelViewer({ src, alt, poster, className = '' }: Props)
         poster={poster}
         shadow-intensity="1"
         style={{ width: '100%', height: 320, background: 'transparent' }}
-        onError={() => setStatus('error')}
       />
       <p className="absolute bottom-2 left-2 rounded-lg bg-black/60 px-2 py-1 text-xs text-white">
         3D · Drag to rotate · AR on supported devices
