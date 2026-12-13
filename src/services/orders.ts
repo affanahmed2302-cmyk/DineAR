@@ -15,7 +15,11 @@ import type { CartItem, Order, OrderStatus } from '../types'
 
 const COLLECTION = 'orders'
 
-/** Demo in-memory store — session only, clearly not Firebase. */
+/**
+ * Demo in-memory store — current browser session only.
+ * NOT Firebase. Admin (subscribeAllOrders) sees all demo records;
+ * customers (subscribeMyOrders / subscribeOrderById) see only their own session ID.
+ */
 const demoOrders: Order[] = []
 
 function makeId() {
@@ -23,10 +27,13 @@ function makeId() {
 }
 
 /**
- * Build order items using trusted menu prices (not client-supplied prices).
- * clientTotal is stored for display; production should recompute via Cloud Function.
+ * WARNING: Client-side price lookup is NOT secure and is NOT authoritative.
+ * A compromised client can change MENU_ITEMS or send arbitrary quantities.
+ * Production MUST validate menuItemId, unitPrice, quantity and totals on a
+ * trusted backend (see functions/README.md — createOrder Cloud Function design).
+ * clientTotal is stored for UI display only.
  */
-function buildTrustedItems(items: CartItem[]) {
+function buildDisplayItems(items: CartItem[]) {
   return items.map((c) => {
     const trusted = MENU_ITEMS.find((m) => m.id === c.menuItem.id)
     const unitPrice = trusted ? trusted.price : c.menuItem.price
@@ -47,7 +54,7 @@ export async function createOrder(
   if (!customerId && !isDemoMode) {
     throw new Error('Customer must be authenticated before placing an order')
   }
-  const orderItems = buildTrustedItems(items)
+  const orderItems = buildDisplayItems(items)
   if (orderItems.length === 0) throw new Error('Cart is empty')
   const clientTotal = orderItems.reduce(
     (s, i) => s + i.unitPrice * i.quantity,
@@ -55,7 +62,7 @@ export async function createOrder(
   )
   const now = Date.now()
   const payload = {
-    customerId: customerId || `demo_${sessionStorage.getItem('dinear_demo_uid') || 'guest'}`,
+    customerId,
     tableId,
     items: orderItems,
     clientTotal,
@@ -70,6 +77,8 @@ export async function createOrder(
     return id
   }
 
+  // Direct client write is acceptable only for demos / until Cloud Function is deployed.
+  // Prefer callable createOrder function in production (see functions/README.md).
   const ref = await addDoc(collection(db, COLLECTION), payload)
   return ref.id
 }
@@ -79,11 +88,10 @@ export function subscribeMyOrders(
   callback: (orders: Order[]) => void
 ): Unsubscribe {
   if (isDemoMode || !db) {
-    const filtered = demoOrders.filter((o) => o.customerId === customerId || o.customerId.startsWith('demo_'))
-    callback(filtered)
-    const id = setInterval(() => {
-      callback(demoOrders.filter((o) => o.customerId === customerId || o.customerId.startsWith('demo_')))
-    }, 1500)
+    // Exact session match only — no broad demo_ prefix filter
+    const filterOwn = () => demoOrders.filter((o) => o.customerId === customerId)
+    callback(filterOwn())
+    const id = setInterval(() => callback(filterOwn()), 1500)
     return () => clearInterval(id)
   }
 
@@ -99,6 +107,7 @@ export function subscribeMyOrders(
   })
 }
 
+/** Staff / demo admin: all orders. */
 export function subscribeAllOrders(
   callback: (orders: Order[]) => void
 ): Unsubscribe {
@@ -122,20 +131,24 @@ export function subscribeOrderById(
   callback: (order: Order | null) => void
 ): Unsubscribe {
   if (isDemoMode || !db) {
-    const find = () => demoOrders.find((o) => o.id === orderId) || null
+    const find = () => {
+      const o = demoOrders.find((x) => x.id === orderId) || null
+      if (!o) return null
+      // Customer may only see their own session's order
+      if (customerId && o.customerId !== customerId) return null
+      return o
+    }
     callback(find())
     const id = setInterval(() => callback(find()), 1500)
     return () => clearInterval(id)
   }
 
-  // Single-doc listener; rules enforce ownership or staff
   return onSnapshot(doc(db, COLLECTION, orderId), (snap) => {
     if (!snap.exists()) {
       callback(null)
       return
     }
     const data = { id: snap.id, ...(snap.data() as Omit<Order, 'id'>) }
-    // Extra client-side guard
     if (customerId && data.customerId !== customerId) {
       callback(null)
       return

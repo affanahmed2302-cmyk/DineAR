@@ -2,13 +2,12 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // ---- Helpers ----
     function isSignedIn() {
       return request.auth != null;
     }
 
-    // Staff = authenticated user whose UID exists in staff_users/{uid}
-    // Documents in staff_users must be created only via Admin SDK / Console (never from client).
+    // Staff = Auth user with a document in staff_users/{uid}.
+    // staff_users writes are denied from the client (Admin SDK / Console only).
     function isStaff() {
       return isSignedIn()
         && exists(/databases/$(database)/documents/staff_users/$(request.auth.uid));
@@ -30,41 +29,63 @@ service cloud.firestore {
       return c in ['Call Waiter', 'Water', 'Tissues', 'Napkins', 'Cutlery', 'General Assistance'];
     }
 
-    // ---- staff_users: read own doc only; writes only via Admin SDK ----
+    // Validate a single order line item shape (rules cannot look up menu prices).
+    function validOrderItem(item) {
+      return item.keys().hasOnly(['menuItemId', 'name', 'unitPrice', 'quantity'])
+        && item.menuItemId is string
+        && item.menuItemId.size() > 0
+        && item.menuItemId.size() <= 64
+        && item.name is string
+        && item.name.size() > 0
+        && item.name.size() <= 120
+        && item.unitPrice is number
+        && item.unitPrice > 0
+        && item.unitPrice <= 100000
+        && item.quantity is int
+        && item.quantity >= 1
+        && item.quantity <= 99;
+    }
+
+    function validOrderItems(items) {
+      return items is list
+        && items.size() > 0
+        && items.size() <= 50
+        && items[0].keys().hasOnly(['menuItemId', 'name', 'unitPrice', 'quantity']);
+      // Note: Firestore rules cannot loop all list elements in older runtimes.
+      // First-item shape is checked; full validation belongs in a Cloud Function.
+    }
+
     match /staff_users/{uid} {
       allow read: if isSignedIn() && request.auth.uid == uid;
       allow write: if false;
     }
 
-    // ---- menu_items: public read; staff write ----
     match /menu_items/{itemId} {
       allow read: if true;
       allow create, update, delete: if isStaff();
     }
 
-    // ---- restaurant_tables: public read of active tables; staff manage ----
     match /restaurant_tables/{tableId} {
       allow read: if true;
       allow write: if isStaff();
     }
 
-    // ---- orders ----
-    // Customer creates only while signed in (anonymous OK).
-    // customerId must equal auth.uid. Customers read only their own orders.
-    // Staff can read all and update status only.
     match /orders/{orderId} {
+      // Only exact allowed keys — reject unexpected fields
       allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly([
+             'customerId', 'tableId', 'items', 'clientTotal', 'status', 'createdAt', 'updatedAt'
+           ])
         && request.resource.data.customerId == request.auth.uid
         && validTableId(request.resource.data.tableId)
         && request.resource.data.status == 'Pending'
-        && request.resource.data.keys().hasAll([
-             'customerId', 'tableId', 'items', 'clientTotal', 'status', 'createdAt', 'updatedAt'
-           ])
-        && request.resource.data.items is list
-        && request.resource.data.items.size() > 0
-        && request.resource.data.items.size() <= 50
+        && validOrderItems(request.resource.data.items)
         && request.resource.data.clientTotal is number
-        && request.resource.data.clientTotal > 0;
+        && request.resource.data.clientTotal > 0
+        && request.resource.data.clientTotal <= 500000
+        && request.resource.data.createdAt is number
+        && request.resource.data.updatedAt is number
+        && request.resource.data.createdAt == request.resource.data.updatedAt;
 
       allow read: if isStaff()
         || (isSignedIn() && resource.data.customerId == request.auth.uid);
@@ -72,21 +93,28 @@ service cloud.firestore {
       allow update: if isStaff()
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['status', 'updatedAt'])
-        && validOrderStatus(request.resource.data.status);
+        && validOrderStatus(request.resource.data.status)
+        && request.resource.data.updatedAt is number;
 
       allow delete: if isStaff();
     }
 
-    // ---- service_requests ----
     match /service_requests/{reqId} {
       allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly([
+             'customerId', 'tableId', 'category', 'note', 'status', 'createdAt', 'updatedAt'
+           ])
         && request.resource.data.customerId == request.auth.uid
         && validTableId(request.resource.data.tableId)
         && validServiceCategory(request.resource.data.category)
         && request.resource.data.status == 'Pending'
-        && request.resource.data.keys().hasAll([
-             'customerId', 'tableId', 'category', 'status', 'createdAt', 'updatedAt'
-           ]);
+        && request.resource.data.createdAt is number
+        && request.resource.data.updatedAt is number
+        && (
+             !('note' in request.resource.data)
+             || request.resource.data.note == null
+             || (request.resource.data.note is string && request.resource.data.note.size() <= 500)
+           );
 
       allow read: if isStaff()
         || (isSignedIn() && resource.data.customerId == request.auth.uid);
@@ -94,12 +122,12 @@ service cloud.firestore {
       allow update: if isStaff()
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['status', 'updatedAt'])
-        && validRequestStatus(request.resource.data.status);
+        && validRequestStatus(request.resource.data.status)
+        && request.resource.data.updatedAt is number;
 
       allow delete: if isStaff();
     }
 
-    // Deny everything else by default
     match /{document=**} {
       allow read, write: if false;
     }

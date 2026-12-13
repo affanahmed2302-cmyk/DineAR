@@ -13,6 +13,8 @@ import { db, isDemoMode } from '../firebase'
 import type { RequestStatus, ServiceCategory, ServiceRequest } from '../types'
 
 const COLLECTION = 'service_requests'
+
+/** Demo in-memory store. Admin sees all; customers see only exact session ID. */
 const demoRequests: ServiceRequest[] = []
 
 function makeId() {
@@ -30,7 +32,7 @@ export async function createServiceRequest(
   }
   const now = Date.now()
   const payload = {
-    customerId: customerId || `demo_${sessionStorage.getItem('dinear_demo_uid') || 'guest'}`,
+    customerId,
     tableId,
     category,
     note: note || undefined,
@@ -46,12 +48,18 @@ export async function createServiceRequest(
   }
 
   const ref = await addDoc(collection(db, COLLECTION), {
-    ...payload,
+    customerId: payload.customerId,
+    tableId: payload.tableId,
+    category: payload.category,
     note: note || null,
+    status: payload.status,
+    createdAt: payload.createdAt,
+    updatedAt: payload.updatedAt,
   })
   return ref.id
 }
 
+/** Staff / demo admin: all requests. */
 export function subscribeAllRequests(
   callback: (requests: ServiceRequest[]) => void
 ): Unsubscribe {
@@ -71,21 +79,16 @@ export function subscribeAllRequests(
   })
 }
 
+/** Customer: exact customerId match only (no demo_ prefix wildcard). */
 export function subscribeMyRequests(
   customerId: string,
   callback: (requests: ServiceRequest[]) => void
 ): Unsubscribe {
   if (isDemoMode || !db) {
-    callback(demoRequests.filter((r) => r.customerId === customerId || r.customerId.startsWith('demo_')))
-    const id = setInterval(
-      () =>
-        callback(
-          demoRequests.filter(
-            (r) => r.customerId === customerId || r.customerId.startsWith('demo_')
-          )
-        ),
-      1500
-    )
+    const filterOwn = () =>
+      demoRequests.filter((r) => r.customerId === customerId)
+    callback(filterOwn())
+    const id = setInterval(() => callback(filterOwn()), 1500)
     return () => clearInterval(id)
   }
   const q = query(
