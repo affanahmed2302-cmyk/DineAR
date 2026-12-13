@@ -1,5 +1,6 @@
 import { Routes, Route } from 'react-router-dom'
 import Header from './components/Header'
+import ConnectionBanner from './components/ConnectionBanner'
 import Home from './pages/Home'
 import MenuPage from './pages/MenuPage'
 import ItemDetail from './pages/ItemDetail'
@@ -15,6 +16,7 @@ import AdminDashboard from './pages/admin/Dashboard'
 export default function App() {
   return (
     <>
+      <ConnectionBanner />
       <Header />
       <Routes>
         <Route path="/" element={<Home />} />
