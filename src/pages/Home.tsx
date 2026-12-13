@@ -1,28 +1,15 @@
 import { useMemo, useState } from 'react'
-import { Link, Navigate } from 'react-router-dom'
+import { Link, Navigate, useLocation } from 'react-router-dom'
 import { Search } from 'lucide-react'
 import { MENU_ITEMS, CATEGORIES } from '../data/menu'
-import { useTableId, tableQuery } from '../hooks/useTableId'
+import { useTableId, tableQuery, type ValidTableId } from '../hooks/useTableId'
 import { useCart } from '../context/CartContext'
 import Welcome from './Welcome'
 
-export default function Home() {
-  const tableId = useTableId()
+function MenuView({ tableId }: { tableId: ValidTableId }) {
   const { addItem } = useCart()
   const [category, setCategory] = useState<string>('All')
   const [query, setQuery] = useState('')
-  const [entered, setEntered] = useState(false)
-
-  // Require valid table — never silent default
-  if (!tableId) {
-    return <Navigate to="/invalid-table" replace />
-  }
-
-  // Show welcome until user chooses Explore Menu (or lands on /menu)
-  const isMenuPath = window.location.pathname === '/menu'
-  if (!entered && !isMenuPath) {
-    return <Welcome tableId={tableId} />
-  }
 
   const filtered = useMemo(() => {
     return MENU_ITEMS.filter((item) => {
@@ -118,4 +105,20 @@ export default function Home() {
       </div>
     </div>
   )
+}
+
+export default function Home() {
+  const tableId = useTableId()
+  const location = useLocation()
+
+  if (!tableId) {
+    return <Navigate to="/invalid-table" replace />
+  }
+
+  // /menu skips welcome; / shows welcome
+  if (location.pathname === '/menu') {
+    return <MenuView tableId={tableId} />
+  }
+
+  return <Welcome tableId={tableId} />
 }
