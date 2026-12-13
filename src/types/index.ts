@@ -41,10 +41,11 @@ export interface OrderItem {
 
 export interface Order {
   id: string
+  restaurantId: string
   customerId: string
   tableId: string
   items: OrderItem[]
-  /** Display total from client — NOT authoritative. Server/Cloud Function should recompute. */
+  /** Display total from client — NOT authoritative without Cloud Function. */
   clientTotal: number
   status: OrderStatus
   createdAt: number
@@ -53,6 +54,7 @@ export interface Order {
 
 export interface ServiceRequest {
   id: string
+  restaurantId: string
   customerId: string
   tableId: string
   category: ServiceCategory

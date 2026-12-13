@@ -12,15 +12,12 @@ import {
 import { getFunctions, httpsCallable } from 'firebase/functions'
 import { app, db, isDemoMode, isFirebaseConfigured } from '../firebase'
 import { MENU_ITEMS } from '../data/menu'
+import { RESTAURANT_ID } from '../constants/restaurant'
 import type { CartItem, Order, OrderStatus } from '../types'
 
 const COLLECTION = 'orders'
 
-/**
- * Demo in-memory store — current browser session only.
- * Admin (subscribeAllOrders) sees all demo records;
- * customers see only their own session ID.
- */
+/** Demo in-memory store — session only. */
 const demoOrders: Order[] = []
 
 function makeId() {
@@ -30,11 +27,6 @@ function makeId() {
 const useCloudOrders =
   import.meta.env.VITE_USE_CLOUD_ORDERS === 'true' && isFirebaseConfigured
 
-/**
- * WARNING: Client-side price lookup is NOT secure and is NOT authoritative.
- * Used only for demo / when Cloud Function is not enabled.
- * Production: set VITE_USE_CLOUD_ORDERS=true and deploy functions/createOrder.
- */
 function buildDisplayItems(items: CartItem[]) {
   return items.map((c) => {
     const trusted = MENU_ITEMS.find((m) => m.id === c.menuItem.id)
@@ -43,7 +35,7 @@ function buildDisplayItems(items: CartItem[]) {
       menuItemId: c.menuItem.id,
       name: trusted?.name ?? c.menuItem.name,
       unitPrice,
-      quantity: Math.min(Math.max(1, Math.floor(c.quantity)), 99),
+      quantity: Math.min(Math.max(1, Math.floor(Number(c.quantity))), 99),
     }
   })
 }
@@ -58,25 +50,27 @@ export async function createOrder(
   }
   if (items.length === 0) throw new Error('Cart is empty')
 
-  // Trusted path: callable Cloud Function (server prices)
   if (useCloudOrders && app && !isDemoMode) {
     const functions = getFunctions(app)
     const callable = httpsCallable<
-      { tableId: string; items: { menuItemId: string; quantity: number }[] },
+      {
+        tableId: string
+        restaurantId: string
+        items: { menuItemId: string; quantity: number }[]
+      },
       { orderId: string; serverTotal: number }
     >(functions, 'createOrder')
-    const payload = {
+    const result = await callable({
       tableId,
+      restaurantId: RESTAURANT_ID,
       items: items.map((c) => ({
         menuItemId: c.menuItem.id,
-        quantity: Math.min(Math.max(1, Math.floor(c.quantity)), 99),
+        quantity: Math.min(Math.max(1, Math.floor(Number(c.quantity))), 99),
       })),
-    }
-    const result = await callable(payload)
+    })
     return result.data.orderId
   }
 
-  // Demo / legacy path — clientTotal is display-only
   const orderItems = buildDisplayItems(items)
   const clientTotal = orderItems.reduce(
     (s, i) => s + i.unitPrice * i.quantity,
@@ -84,6 +78,7 @@ export async function createOrder(
   )
   const now = Date.now()
   const payload = {
+    restaurantId: RESTAURANT_ID,
     customerId,
     tableId,
     items: orderItems,
@@ -119,11 +114,18 @@ export function subscribeMyOrders(
     where('customerId', '==', customerId),
     orderBy('createdAt', 'desc')
   )
-  return onSnapshot(q, (snap) => {
-    callback(
-      snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Order, 'id'>) }))
-    )
-  })
+  return onSnapshot(
+    q,
+    (snap) => {
+      callback(
+        snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Order, 'id'>) }))
+      )
+    },
+    (err) => {
+      console.error('subscribeMyOrders', err)
+      callback([])
+    }
+  )
 }
 
 export function subscribeAllOrders(
@@ -135,12 +137,24 @@ export function subscribeAllOrders(
     return () => clearInterval(id)
   }
 
-  const q = query(collection(db, COLLECTION), orderBy('createdAt', 'desc'))
-  return onSnapshot(q, (snap) => {
-    callback(
-      snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Order, 'id'>) }))
-    )
-  })
+  // Staff: all orders for this restaurant, newest first
+  const q = query(
+    collection(db, COLLECTION),
+    where('restaurantId', '==', RESTAURANT_ID),
+    orderBy('createdAt', 'desc')
+  )
+  return onSnapshot(
+    q,
+    (snap) => {
+      callback(
+        snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Order, 'id'>) }))
+      )
+    },
+    (err) => {
+      console.error('subscribeAllOrders', err)
+      callback([])
+    }
+  )
 }
 
 export function subscribeOrderById(
@@ -160,18 +174,25 @@ export function subscribeOrderById(
     return () => clearInterval(id)
   }
 
-  return onSnapshot(doc(db, COLLECTION, orderId), (snap) => {
-    if (!snap.exists()) {
+  return onSnapshot(
+    doc(db, COLLECTION, orderId),
+    (snap) => {
+      if (!snap.exists()) {
+        callback(null)
+        return
+      }
+      const data = { id: snap.id, ...(snap.data() as Omit<Order, 'id'>) }
+      if (customerId && data.customerId !== customerId) {
+        callback(null)
+        return
+      }
+      callback(data)
+    },
+    (err) => {
+      console.error('subscribeOrderById', err)
       callback(null)
-      return
     }
-    const data = { id: snap.id, ...(snap.data() as Omit<Order, 'id'>) }
-    if (customerId && data.customerId !== customerId) {
-      callback(null)
-      return
-    }
-    callback(data)
-  })
+  )
 }
 
 export async function updateOrderStatus(

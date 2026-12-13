@@ -10,11 +10,10 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore'
 import { db, isDemoMode } from '../firebase'
+import { RESTAURANT_ID } from '../constants/restaurant'
 import type { RequestStatus, ServiceCategory, ServiceRequest } from '../types'
 
 const COLLECTION = 'service_requests'
-
-/** Demo in-memory store. Admin sees all; customers see only exact session ID. */
 const demoRequests: ServiceRequest[] = []
 
 function makeId() {
@@ -32,6 +31,7 @@ export async function createServiceRequest(
   }
   const now = Date.now()
   const payload = {
+    restaurantId: RESTAURANT_ID,
     customerId,
     tableId,
     category,
@@ -48,6 +48,7 @@ export async function createServiceRequest(
   }
 
   const ref = await addDoc(collection(db, COLLECTION), {
+    restaurantId: payload.restaurantId,
     customerId: payload.customerId,
     tableId: payload.tableId,
     category: payload.category,
@@ -59,7 +60,6 @@ export async function createServiceRequest(
   return ref.id
 }
 
-/** Staff / demo admin: all requests. */
 export function subscribeAllRequests(
   callback: (requests: ServiceRequest[]) => void
 ): Unsubscribe {
@@ -68,18 +68,28 @@ export function subscribeAllRequests(
     const id = setInterval(() => callback([...demoRequests]), 1500)
     return () => clearInterval(id)
   }
-  const q = query(collection(db, COLLECTION), orderBy('createdAt', 'desc'))
-  return onSnapshot(q, (snap) => {
-    callback(
-      snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<ServiceRequest, 'id'>),
-      }))
-    )
-  })
+  const q = query(
+    collection(db, COLLECTION),
+    where('restaurantId', '==', RESTAURANT_ID),
+    orderBy('createdAt', 'desc')
+  )
+  return onSnapshot(
+    q,
+    (snap) => {
+      callback(
+        snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ServiceRequest, 'id'>),
+        }))
+      )
+    },
+    (err) => {
+      console.error('subscribeAllRequests', err)
+      callback([])
+    }
+  )
 }
 
-/** Customer: exact customerId match only (no demo_ prefix wildcard). */
 export function subscribeMyRequests(
   customerId: string,
   callback: (requests: ServiceRequest[]) => void
@@ -96,14 +106,21 @@ export function subscribeMyRequests(
     where('customerId', '==', customerId),
     orderBy('createdAt', 'desc')
   )
-  return onSnapshot(q, (snap) => {
-    callback(
-      snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<ServiceRequest, 'id'>),
-      }))
-    )
-  })
+  return onSnapshot(
+    q,
+    (snap) => {
+      callback(
+        snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ServiceRequest, 'id'>),
+        }))
+      )
+    },
+    (err) => {
+      console.error('subscribeMyRequests', err)
+      callback([])
+    }
+  )
 }
 
 export async function updateRequestStatus(
