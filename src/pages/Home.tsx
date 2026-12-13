@@ -1,15 +1,28 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
 import { Search } from 'lucide-react'
 import { MENU_ITEMS, CATEGORIES } from '../data/menu'
-import { useTableId } from '../hooks/useTableId'
+import { useTableId, tableQuery } from '../hooks/useTableId'
 import { useCart } from '../context/CartContext'
+import Welcome from './Welcome'
 
 export default function Home() {
   const tableId = useTableId()
   const { addItem } = useCart()
   const [category, setCategory] = useState<string>('All')
   const [query, setQuery] = useState('')
+  const [entered, setEntered] = useState(false)
+
+  // Require valid table — never silent default
+  if (!tableId) {
+    return <Navigate to="/invalid-table" replace />
+  }
+
+  // Show welcome until user chooses Explore Menu (or lands on /menu)
+  const isMenuPath = window.location.pathname === '/menu'
+  if (!entered && !isMenuPath) {
+    return <Welcome tableId={tableId} />
+  }
 
   const filtered = useMemo(() => {
     return MENU_ITEMS.filter((item) => {
@@ -26,7 +39,7 @@ export default function Home() {
     <div className="mx-auto max-w-lg px-4 pb-24 pt-4">
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-slate-900">Menu</h1>
-        <p className="text-sm text-slate-500">Scan · Browse · View in 3D/AR · Order</p>
+        <p className="text-sm text-slate-500">Table {tableId} · Browse · 3D/AR · Order</p>
       </div>
 
       <div className="relative mb-4">
@@ -59,7 +72,7 @@ export default function Home() {
       <div className="grid gap-4">
         {filtered.map((item) => (
           <div key={item.id} className="card overflow-hidden">
-            <Link to={`/item/${item.id}?table=${tableId}`}>
+            <Link to={`/item/${item.id}${tableQuery(tableId)}`}>
               <img
                 src={item.image}
                 alt={item.name}
@@ -71,7 +84,7 @@ export default function Home() {
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <Link
-                    to={`/item/${item.id}?table=${tableId}`}
+                    to={`/item/${item.id}${tableQuery(tableId)}`}
                     className="font-semibold text-slate-900 hover:text-brand-600"
                   >
                     {item.name}
@@ -84,7 +97,7 @@ export default function Home() {
               </div>
               <div className="mt-3 flex gap-2">
                 <Link
-                  to={`/item/${item.id}?table=${tableId}`}
+                  to={`/item/${item.id}${tableQuery(tableId)}`}
                   className="btn-secondary flex-1 text-center text-xs"
                 >
                   View 3D / AR

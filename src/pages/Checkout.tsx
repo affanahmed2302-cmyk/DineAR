@@ -1,22 +1,26 @@
 import { useState } from 'react'
-import { useNavigate, Link } from 'react-router-dom'
+import { useNavigate, Link, Navigate } from 'react-router-dom'
 import { useCart } from '../context/CartContext'
-import { useTableId } from '../hooks/useTableId'
+import { useTableId, tableQuery } from '../hooks/useTableId'
+import { useAuth } from '../context/AuthContext'
 import { createOrder } from '../services/orders'
 import { isDemoMode } from '../firebase'
 
 export default function Checkout() {
   const { items, total, clearCart } = useCart()
   const tableId = useTableId()
+  const { ensureCustomer, user } = useAuth()
   const navigate = useNavigate()
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+
+  if (!tableId) return <Navigate to="/invalid-table" replace />
 
   if (items.length === 0) {
     return (
       <div className="mx-auto max-w-lg px-4 py-16 text-center">
         <p>Cart is empty.</p>
-        <Link to={`/?table=${tableId}`} className="btn-primary mt-4 inline-flex">
+        <Link to={`/menu${tableQuery(tableId)}`} className="btn-primary mt-4 inline-flex">
           Menu
         </Link>
       </div>
@@ -27,9 +31,24 @@ export default function Checkout() {
     setSubmitting(true)
     setError('')
     try {
-      const orderId = await createOrder(tableId, items)
+      // Ensure anonymous (or existing) customer session
+      let customerId = user?.uid || ''
+      if (!isDemoMode) {
+        const u = await ensureCustomer()
+        customerId = u?.uid || ''
+        if (!customerId) throw new Error('Could not establish customer session')
+      } else {
+        let demoUid = sessionStorage.getItem('dinear_demo_uid')
+        if (!demoUid) {
+          demoUid = `demo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+          sessionStorage.setItem('dinear_demo_uid', demoUid)
+        }
+        customerId = demoUid
+      }
+
+      const orderId = await createOrder(tableId, items, customerId)
       clearCart()
-      navigate(`/order/${orderId}?table=${tableId}`)
+      navigate(`/order/${orderId}${tableQuery(tableId)}`)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to place order')
     } finally {
@@ -63,7 +82,8 @@ export default function Checkout() {
 
       {isDemoMode && (
         <p className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          Demo mode: order is stored in memory until Firebase is configured.
+          <strong>Demo mode:</strong> order is kept in memory for this browser
+          session only. It is not stored in Firebase.
         </p>
       )}
 
