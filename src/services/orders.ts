@@ -9,7 +9,8 @@ import {
   where,
   type Unsubscribe,
 } from 'firebase/firestore'
-import { db, isDemoMode } from '../firebase'
+import { getFunctions, httpsCallable } from 'firebase/functions'
+import { app, db, isDemoMode, isFirebaseConfigured } from '../firebase'
 import { MENU_ITEMS } from '../data/menu'
 import type { CartItem, Order, OrderStatus } from '../types'
 
@@ -17,8 +18,8 @@ const COLLECTION = 'orders'
 
 /**
  * Demo in-memory store — current browser session only.
- * NOT Firebase. Admin (subscribeAllOrders) sees all demo records;
- * customers (subscribeMyOrders / subscribeOrderById) see only their own session ID.
+ * Admin (subscribeAllOrders) sees all demo records;
+ * customers see only their own session ID.
  */
 const demoOrders: Order[] = []
 
@@ -26,12 +27,13 @@ function makeId() {
   return `ord_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
 }
 
+const useCloudOrders =
+  import.meta.env.VITE_USE_CLOUD_ORDERS === 'true' && isFirebaseConfigured
+
 /**
  * WARNING: Client-side price lookup is NOT secure and is NOT authoritative.
- * A compromised client can change MENU_ITEMS or send arbitrary quantities.
- * Production MUST validate menuItemId, unitPrice, quantity and totals on a
- * trusted backend (see functions/README.md — createOrder Cloud Function design).
- * clientTotal is stored for UI display only.
+ * Used only for demo / when Cloud Function is not enabled.
+ * Production: set VITE_USE_CLOUD_ORDERS=true and deploy functions/createOrder.
  */
 function buildDisplayItems(items: CartItem[]) {
   return items.map((c) => {
@@ -54,8 +56,28 @@ export async function createOrder(
   if (!customerId && !isDemoMode) {
     throw new Error('Customer must be authenticated before placing an order')
   }
+  if (items.length === 0) throw new Error('Cart is empty')
+
+  // Trusted path: callable Cloud Function (server prices)
+  if (useCloudOrders && app && !isDemoMode) {
+    const functions = getFunctions(app)
+    const callable = httpsCallable<
+      { tableId: string; items: { menuItemId: string; quantity: number }[] },
+      { orderId: string; serverTotal: number }
+    >(functions, 'createOrder')
+    const payload = {
+      tableId,
+      items: items.map((c) => ({
+        menuItemId: c.menuItem.id,
+        quantity: Math.min(Math.max(1, Math.floor(c.quantity)), 99),
+      })),
+    }
+    const result = await callable(payload)
+    return result.data.orderId
+  }
+
+  // Demo / legacy path — clientTotal is display-only
   const orderItems = buildDisplayItems(items)
-  if (orderItems.length === 0) throw new Error('Cart is empty')
   const clientTotal = orderItems.reduce(
     (s, i) => s + i.unitPrice * i.quantity,
     0
@@ -77,8 +99,6 @@ export async function createOrder(
     return id
   }
 
-  // Direct client write is acceptable only for demos / until Cloud Function is deployed.
-  // Prefer callable createOrder function in production (see functions/README.md).
   const ref = await addDoc(collection(db, COLLECTION), payload)
   return ref.id
 }
@@ -88,7 +108,6 @@ export function subscribeMyOrders(
   callback: (orders: Order[]) => void
 ): Unsubscribe {
   if (isDemoMode || !db) {
-    // Exact session match only — no broad demo_ prefix filter
     const filterOwn = () => demoOrders.filter((o) => o.customerId === customerId)
     callback(filterOwn())
     const id = setInterval(() => callback(filterOwn()), 1500)
@@ -107,7 +126,6 @@ export function subscribeMyOrders(
   })
 }
 
-/** Staff / demo admin: all orders. */
 export function subscribeAllOrders(
   callback: (orders: Order[]) => void
 ): Unsubscribe {
@@ -134,7 +152,6 @@ export function subscribeOrderById(
     const find = () => {
       const o = demoOrders.find((x) => x.id === orderId) || null
       if (!o) return null
-      // Customer may only see their own session's order
       if (customerId && o.customerId !== customerId) return null
       return o
     }
