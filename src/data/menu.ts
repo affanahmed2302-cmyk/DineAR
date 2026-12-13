@@ -1,12 +1,15 @@
 import type { MenuItem } from '../types'
 
+export {
+  RESTAURANT_ID,
+  RESTAURANT_NAME,
+  RESTAURANT_TAGLINE,
+} from '../constants/restaurant'
+
 /**
  * DineAR Bistro — demonstration menu.
  * modelSrc files are downloaded into public/models/ at build time (see scripts/fetch-models.mjs).
  */
-export const RESTAURANT_NAME = 'DineAR Bistro'
-export const RESTAURANT_TAGLINE = 'Order in AR · Taste in reality'
-
 export const MENU_ITEMS: MenuItem[] = [
   {
     id: 'burger',
