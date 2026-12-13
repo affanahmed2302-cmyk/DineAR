@@ -7,18 +7,22 @@ import {
 } from 'react'
 import {
   onAuthStateChanged,
+  signInAnonymously,
   signInWithEmailAndPassword,
   signOut,
   type User,
 } from 'firebase/auth'
-import { auth, isFirebaseConfigured } from '../firebase'
+import { doc, getDoc } from 'firebase/firestore'
+import { auth, db, isFirebaseConfigured, isDemoMode } from '../firebase'
 
 interface AuthContextValue {
   user: User | null
   loading: boolean
-  login: (email: string, password: string) => Promise<void>
-  logout: () => Promise<void>
   isStaff: boolean
+  staffChecked: boolean
+  ensureCustomer: () => Promise<User | null>
+  loginStaff: (email: string, password: string) => Promise<void>
+  logout: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -26,35 +30,71 @@ const AuthContext = createContext<AuthContextValue | null>(null)
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
+  const [isStaff, setIsStaff] = useState(false)
+  const [staffChecked, setStaffChecked] = useState(false)
 
   useEffect(() => {
     if (!isFirebaseConfigured || !auth) {
       setLoading(false)
+      setStaffChecked(true)
       return
     }
-    const unsub = onAuthStateChanged(auth, (u) => {
+    const unsub = onAuthStateChanged(auth, async (u) => {
       setUser(u)
       setLoading(false)
+      if (u && db) {
+        try {
+          const snap = await getDoc(doc(db, 'staff_users', u.uid))
+          setIsStaff(snap.exists())
+        } catch {
+          setIsStaff(false)
+        }
+      } else {
+        setIsStaff(false)
+      }
+      setStaffChecked(true)
     })
     return unsub
   }, [])
 
-  const login = async (email: string, password: string) => {
+  /** Sign in anonymously so orders can be owned by a UID. Idempotent. */
+  const ensureCustomer = async (): Promise<User | null> => {
+    if (isDemoMode || !auth) {
+      // Demo: fabricate a stable session id stored in sessionStorage
+      return null
+    }
+    if (auth.currentUser) return auth.currentUser
+    const cred = await signInAnonymously(auth)
+    return cred.user
+  }
+
+  const loginStaff = async (email: string, password: string) => {
     if (!auth) throw new Error('Firebase Auth is not configured')
-    await signInWithEmailAndPassword(auth, email, password)
+    const cred = await signInWithEmailAndPassword(auth, email, password)
+    if (!db) throw new Error('Firestore not configured')
+    const snap = await getDoc(doc(db, 'staff_users', cred.user.uid))
+    if (!snap.exists()) {
+      await signOut(auth)
+      throw new Error(
+        'This account is not authorised as staff. Ask the restaurant admin to add your UID to staff_users.'
+      )
+    }
+    setIsStaff(true)
   }
 
   const logout = async () => {
-    if (!auth) return
-    await signOut(auth)
+    if (auth) await signOut(auth)
+    setIsStaff(false)
   }
 
   const value: AuthContextValue = {
     user,
     loading,
-    login,
+    isStaff: isDemoMode ? true : isStaff, // demo dashboard accessible; labelled as demo
+    staffChecked,
+    ensureCustomer,
+    loginStaff,
     logout,
-    isStaff: Boolean(user),
   }
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

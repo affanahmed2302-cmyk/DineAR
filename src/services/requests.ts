@@ -6,13 +6,13 @@ import {
   orderBy,
   query,
   updateDoc,
+  where,
   type Unsubscribe,
 } from 'firebase/firestore'
 import { db, isDemoMode } from '../firebase'
 import type { RequestStatus, ServiceCategory, ServiceRequest } from '../types'
 
 const COLLECTION = 'service_requests'
-
 const demoRequests: ServiceRequest[] = []
 
 function makeId() {
@@ -22,50 +22,84 @@ function makeId() {
 export async function createServiceRequest(
   tableId: string,
   category: ServiceCategory,
+  customerId: string,
   note?: string
 ): Promise<string> {
+  if (!customerId && !isDemoMode) {
+    throw new Error('Customer must be authenticated')
+  }
   const now = Date.now()
+  const payload = {
+    customerId: customerId || `demo_${sessionStorage.getItem('dinear_demo_uid') || 'guest'}`,
+    tableId,
+    category,
+    note: note || undefined,
+    status: 'Pending' as RequestStatus,
+    createdAt: now,
+    updatedAt: now,
+  }
+
   if (isDemoMode || !db) {
     const id = makeId()
-    demoRequests.unshift({
-      id,
-      tableId,
-      category,
-      note,
-      status: 'Pending',
-      createdAt: now,
-      updatedAt: now,
-    })
+    demoRequests.unshift({ id, ...payload })
     return id
   }
 
   const ref = await addDoc(collection(db, COLLECTION), {
-    tableId,
-    category,
+    ...payload,
     note: note || null,
-    status: 'Pending' as RequestStatus,
-    createdAt: now,
-    updatedAt: now,
   })
   return ref.id
 }
 
-export function subscribeRequests(
+export function subscribeAllRequests(
   callback: (requests: ServiceRequest[]) => void
 ): Unsubscribe {
   if (isDemoMode || !db) {
     callback([...demoRequests])
-    const id = setInterval(() => callback([...demoRequests]), 2000)
+    const id = setInterval(() => callback([...demoRequests]), 1500)
     return () => clearInterval(id)
   }
-
   const q = query(collection(db, COLLECTION), orderBy('createdAt', 'desc'))
   return onSnapshot(q, (snap) => {
-    const list: ServiceRequest[] = snap.docs.map((d) => ({
-      id: d.id,
-      ...(d.data() as Omit<ServiceRequest, 'id'>),
-    }))
-    callback(list)
+    callback(
+      snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<ServiceRequest, 'id'>),
+      }))
+    )
+  })
+}
+
+export function subscribeMyRequests(
+  customerId: string,
+  callback: (requests: ServiceRequest[]) => void
+): Unsubscribe {
+  if (isDemoMode || !db) {
+    callback(demoRequests.filter((r) => r.customerId === customerId || r.customerId.startsWith('demo_')))
+    const id = setInterval(
+      () =>
+        callback(
+          demoRequests.filter(
+            (r) => r.customerId === customerId || r.customerId.startsWith('demo_')
+          )
+        ),
+      1500
+    )
+    return () => clearInterval(id)
+  }
+  const q = query(
+    collection(db, COLLECTION),
+    where('customerId', '==', customerId),
+    orderBy('createdAt', 'desc')
+  )
+  return onSnapshot(q, (snap) => {
+    callback(
+      snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<ServiceRequest, 'id'>),
+      }))
+    )
   })
 }
 
