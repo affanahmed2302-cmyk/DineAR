@@ -15,10 +15,11 @@ export default function OrderStatus() {
   const [order, setOrder] = useState<Order | null>(null)
   const [loading, setLoading] = useState(true)
 
-  if (!tableId) return <Navigate to="/invalid-table" replace />
-
   useEffect(() => {
-    if (!orderId) return
+    if (!orderId || !tableId) {
+      setLoading(false)
+      return
+    }
     const customerId =
       user?.uid ||
       (isDemoMode ? sessionStorage.getItem('dinear_demo_uid') : null)
@@ -27,7 +28,9 @@ export default function OrderStatus() {
       setLoading(false)
     })
     return unsub
-  }, [orderId, user])
+  }, [orderId, user, tableId])
+
+  if (!tableId) return <Navigate to="/invalid-table" replace />
 
   if (loading) {
     return (
@@ -49,7 +52,6 @@ export default function OrderStatus() {
     )
   }
 
-  // Table ownership check: order must belong to this table context
   if (order.tableId !== tableId) {
     return (
       <div className="mx-auto max-w-lg px-4 py-16 text-center">
