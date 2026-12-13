@@ -23,7 +23,7 @@ export interface MenuItem {
   price: number
   category: string
   image: string
-  modelSrc?: string // path or URL to .glb
+  modelSrc?: string
   available: boolean
 }
 
@@ -35,15 +35,17 @@ export interface CartItem {
 export interface OrderItem {
   menuItemId: string
   name: string
-  price: number
+  unitPrice: number
   quantity: number
 }
 
 export interface Order {
   id: string
+  customerId: string
   tableId: string
   items: OrderItem[]
-  total: number
+  /** Display total from client — NOT authoritative. Server/Cloud Function should recompute. */
+  clientTotal: number
   status: OrderStatus
   createdAt: number
   updatedAt: number
@@ -51,6 +53,7 @@ export interface Order {
 
 export interface ServiceRequest {
   id: string
+  customerId: string
   tableId: string
   category: ServiceCategory
   note?: string
